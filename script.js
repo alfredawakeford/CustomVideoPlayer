@@ -342,28 +342,43 @@ subtitleTrack.addEventListener("error", () => {
 });
 
 /* ---------- Embedding / Auto-load logic ---------- */
+/* ---------- Embedding / Auto-load logic ---------- */
 window.addEventListener("DOMContentLoaded", () => {
-  // Read the URL parameters
   const params = new URLSearchParams(window.location.search);
   const paramV = params.get("v");
-  
-  // If a video link was passed in the URL...
+
   if (paramV) {
-    // 1. Hide the inputs and title
     document.body.classList.add("embedded");
-    
-    // 2. Fill the input boxes behind the scenes
+
     videoUrl.value = paramV;
     if (params.get("v2")) videoUrl2.value = params.get("v2");
     if (params.get("sub")) subtitleUrl.value = params.get("sub");
-    
-    // 3. Trigger the exact same loading logic you already built!
+
+    // Grab the timestamp (in seconds) and autoplay preference
+    const startTime = parseFloat(params.get("t"));
+    const shouldAutoplay = params.get("autoplay") === "true";
+
+    // Trigger the load button click
     loadBtn.click();
-    
-    // 4. BONUS: Auto-play if requested (e.g., ?v=link.mp4&autoplay=true)
-    if (params.get("autoplay") === "true") {
-      video.muted = true; // Browsers require video to be muted to auto-play
-      video.play().catch(() => {});
+
+    // If we have a start time OR need to autoplay, wait for the video to be ready
+    if (!isNaN(startTime) || shouldAutoplay) {
+      video.addEventListener("loadedmetadata", function handleEmbedStart() {
+        
+        // Jump to the timestamp
+        if (!isNaN(startTime)) {
+          video.currentTime = startTime;
+        }
+        
+        // Handle autoplay
+        if (shouldAutoplay) {
+          video.muted = true; // Browsers strictly require video to be muted to auto-play
+          video.play().catch(() => {});
+        }
+        
+        // Clean up the listener so it only runs once on page load
+        video.removeEventListener("loadedmetadata", handleEmbedStart);
+      }, { once: true });
     }
   }
 });
