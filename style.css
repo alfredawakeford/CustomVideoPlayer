@@ -1,0 +1,319 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #0f1115;
+  color: #e6e6e6;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  padding: 2rem 1rem;
+}
+
+.app {
+  width: 100%;
+  max-width: 800px;
+}
+
+h1 {
+  margin-bottom: 1.5rem;
+  font-weight: 600;
+}
+
+.input-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+#videoUrl {
+  flex: 1;
+  padding: 0.75rem 1rem;
+  border: 1px solid #2a2f3a;
+  border-radius: 8px;
+  background: #1a1f29;
+  color: #fff;
+  font-size: 1rem;
+  outline: none;
+}
+
+#videoUrl:focus {
+  border-color: #4a90e2;
+}
+
+#loadBtn {
+  padding: 0.75rem 1.5rem;
+  border: none;
+  border-radius: 8px;
+  background: #4a90e2;
+  color: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+#loadBtn:hover {
+  background: #3a7bc8;
+}
+
+.player-wrapper {
+  position: relative;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+}
+
+#video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  user-select: none;
+  opacity: 0;                  /* hidden by default */
+  pointer-events: none;        /* can't accidentally click invisible buttons */
+  transition: opacity 0.3s ease; /* smooth fade in/out */
+}
+
+/* NEW — JavaScript controls this class */
+.controls.controls-visible,
+.controls:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Hide the cursor when the controls are hidden */
+.player-wrapper.hide-cursor,
+.player-wrapper.hide-cursor * {
+  cursor: none !important;
+}
+
+.buttons-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ctrl-btn {
+  padding: 0.25rem 0.75rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent; /* ← was rgba(255, 255, 255, 0.15) */
+  color: #fff;
+  cursor: pointer;
+  font-size: 1.2rem;
+  transition: background 0.2s;
+  filter: grayscale(1) brightness(3);
+}
+
+.ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.12); /* subtle feedback on hover */
+}
+
+.ctrl-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ---------- Timeline row ---------- */
+.timeline-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: 0.5rem;
+}
+
+.timeline {
+  position: relative;
+  flex: 1; /* takes all leftover space, shrinking to fit the time display */
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.timeline-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 0%;
+  background: #4a90e2;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.timeline-handle {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.time-display {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.85);
+  font-variant-numeric: tabular-nums; /* stops digits from jittering as they change */
+  white-space: nowrap;
+}
+
+.volume-group {
+  position: relative;
+  margin-left: auto; /* now this pushes volume + fullscreen to the right */
+}
+
+.volume-popup {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.4rem); /* pops out above the button */
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: rgba(20, 24, 32, 0.9);
+  border-radius: 8px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
+  pointer-events: none;
+}
+
+.volume-popup::before {
+  content: "";
+  position: absolute;
+  top: 100%;        /* hangs down from the popup's bottom edge */
+  left: 0;
+  right: 0;
+  height: 0.5rem;   /* covers the 0.4rem gap + a little extra */
+}
+
+.volume-group:hover .volume-popup {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+#volumeSlider {
+  width: 90px;
+  accent-color: #4a90e2;
+  cursor: pointer;
+}
+
+.volume-percent {
+  min-width: 2.6rem; /* stops the % text jittering as digits change */
+  text-align: right;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.source-group {
+  position: relative;
+}
+
+.source-popup {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.4rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  background: rgba(20, 24, 32, 0.9);
+  border-radius: 8px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
+  pointer-events: none;
+}
+
+.source-group:hover .source-popup {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+/* Invisible hover bridge */
+.source-popup::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 0.5rem;
+}
+
+.source-option {
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  color: #fff;
+  padding: 0.4rem 0.8rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  transition: background 0.2s;
+}
+
+.source-option:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.source-option.active {
+  background: #4a90e2;
+}
+
+.source-hidden {
+  display: none !important;
+}
+
+.ctrl-btn.off {
+  opacity: 0.4;
+}
+
+/* When embedded, clean up the UI to just show the player */
+body.embedded {
+  padding: 0;
+}
+
+body.embedded .app {
+  max-width: 100%;
+}
+
+body.embedded h1,
+body.embedded .input-row {
+  display: none !important;
+}
+
+body.embedded .player-wrapper {
+  border-radius: 0;
+  height: 100vh;
+  aspect-ratio: unset; /* Fills the iframe perfectly */
+}

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Custom MP4 Player</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <h1>Custom MP4 Player</h1>
+
+    <div class="input-row">
+      <input type="text" id="videoUrl" placeholder="Paste primary .mp4 link here" />
+      <button id="loadBtn">Load Video</button>
+    </div>
+    <div class="input-row">
+      <input type="text" id="videoUrl2" placeholder="Paste secondary .mp4 link here (optional)" />
+    </div>
+	<div class="input-row">
+      <input type="text" id="subtitleUrl" placeholder="Paste .vtt subtitle link here (optional)" />
+	</div>
+
+    <div class="player-wrapper">
+      <video id="video" preload="metadata">
+        <track id="subtitleTrack" kind="subtitles" label="Subtitles" srclang="en" />
+      </video>
+
+      <div class="controls" id="controls">
+        <div class="buttons-row">
+          <button id="playPauseBtn" class="ctrl-btn" aria-label="Play/Pause">
+            ▷
+          </button>
+		  <div class="volume-group">
+		    <button id="volumeBtn" class="ctrl-btn" aria-label="Volume">🔊</button>
+		    <div class="volume-popup">
+			  <input type="range" id="volumeSlider" min="0" max="100" value="100" />
+			  <span class="volume-percent" id="volumePercent">100%</span>
+		    </div>
+		  </div>
+		  <button id="subtitleBtn" class="ctrl-btn" aria-label="Toggle subtitles" hidden>CC</button>
+		  <div class="source-group">
+            <button id="sourceBtn" class="ctrl-btn" aria-label="Switch Source">⇅</button>
+            <div class="source-popup">
+              <button class="source-option" data-source="1">1080p</button>
+              <button class="source-option" data-source="2">480p</button>
+            </div>
+          </div>
+          <button id="fullscreenBtn" class="ctrl-btn" aria-label="Fullscreen">
+            ⛶
+          </button>
+        </div>
+
+        <div class="timeline-row">
+          <div class="timeline" id="timeline">
+            <div class="timeline-progress" id="timelineProgress"></div>
+            <div class="timeline-handle" id="timelineHandle"></div>
+          </div>
+          <span class="time-display" id="timeDisplay">0:00 / 0:00</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
