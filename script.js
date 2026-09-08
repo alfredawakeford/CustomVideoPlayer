@@ -28,7 +28,7 @@ volumeBtn.disabled = true;
 volumeSlider.disabled = true;
 sourceBtn.disabled = true;
 
-/* ---------- Controls visibility (idle + paused logic) ---------- */
+/* ---------- Controls visibility (idle + paused logic)  ---------- */
 
 const IDLE_TIMEOUT = 5000; // 10 seconds
 let hideTimer = null;
