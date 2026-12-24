@@ -1,3 +1,4 @@
+
 const video = document.getElementById("video");
 const videoUrl = document.getElementById("videoUrl");
 const loadBtn = document.getElementById("loadBtn");
@@ -16,11 +17,19 @@ const videoUrl2 = document.getElementById("videoUrl2");
 const sourceBtn = document.getElementById("sourceBtn");
 const sourceOptions = document.querySelectorAll(".source-option");
 const sourceGroup = document.querySelector(".source-group");
+
 let currentSource = 1;
+
 const subtitleUrl = document.getElementById("subtitleUrl");
 const subtitleBtn = document.getElementById("subtitleBtn");
 const subtitleTrack = document.getElementById("subtitleTrack");
+
 let subtitlesOn = false;
+let subtitleBlobUrl = null;
+let subtitleLoadId = 0;
+
+// Cloudflare Worker
+const VTT_PROXY = "https://winter-king-4f31.alfredawakeford.workers.dev";
 
 playPauseBtn.disabled = true;
 fullscreenBtn.disabled = true;
@@ -28,183 +37,226 @@ volumeBtn.disabled = true;
 volumeSlider.disabled = true;
 sourceBtn.disabled = true;
 
-/* ---------- Controls visibility (idle + paused logic)  ---------- */
+/* ---------- Controls visibility ---------- */
 
-const IDLE_TIMEOUT = 5000; // 10 seconds
+const IDLE_TIMEOUT = 5000;
 let hideTimer = null;
 let lastPointerPos = { x: null, y: null };
 
 function showControls() {
-  controls.classList.add("controls-visible");
-  playerWrapper.classList.remove("hide-cursor");
-  clearTimeout(hideTimer);
+    controls.classList.add("controls-visible");
+    playerWrapper.classList.remove("hide-cursor");
+    clearTimeout(hideTimer);
 
-  // Only schedule a hide if the video is actually playing
-  if (!video.paused) {
-    hideTimer = setTimeout(hideControls, IDLE_TIMEOUT);
-  }
+    if (!video.paused) {
+        hideTimer = setTimeout(hideControls, IDLE_TIMEOUT);
+    }
 }
 
 function hideControls() {
-  if (video.paused) return; // never hide while paused
-  controls.classList.remove("controls-visible");
-  playerWrapper.classList.add("hide-cursor");
+    if (video.paused) return;
+
+    controls.classList.remove("controls-visible");
+    playerWrapper.classList.add("hide-cursor");
 }
 
-// Filters out "fake" pointermove events — the browser fires these when the
-// page changes under a stationary cursor. Same coordinates = not real movement.
 function handleActivity(e) {
-  if (e.type === "pointermove") {
-    if (e.clientX === lastPointerPos.x && e.clientY === lastPointerPos.y) return;
-    lastPointerPos.x = e.clientX;
-    lastPointerPos.y = e.clientY;
-  }
-  showControls();
+    if (e.type === "pointermove") {
+        if (
+            e.clientX === lastPointerPos.x &&
+            e.clientY === lastPointerPos.y
+        ) return;
+
+        lastPointerPos.x = e.clientX;
+        lastPointerPos.y = e.clientY;
+    }
+
+    showControls();
 }
 
-["pointermove", "pointerdown", "wheel"].forEach((evt) =>
-  playerWrapper.addEventListener(evt, handleActivity)
+["pointermove", "pointerdown", "wheel"].forEach(evt =>
+    playerWrapper.addEventListener(evt, handleActivity)
 );
 
-// Bonus consistency: leaving the frame hides the controls right away
 playerWrapper.addEventListener("pointerleave", () => {
-  if (!isDragging) hideControls();
+    if (!isDragging) hideControls();
 });
 
-// Paused → show & keep visible. Playing → show & start the countdown
 video.addEventListener("play", showControls);
 video.addEventListener("pause", showControls);
 
 /* ---------- Load video ---------- */
 
-loadBtn.addEventListener("click", () => {
-  let url = videoUrl.value.trim();
-  let url2 = videoUrl2.value.trim();
-  let subUrl = subtitleUrl.value.trim();
-  if (!url) return;
+loadBtn.addEventListener("click", async () => {
 
-  // Add https:// if missing
-  if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
-  if (url2 && !url2.startsWith("http://") && !url2.startsWith("https://")) url2 = "https://" + url2;
-  if (subUrl && !subUrl.startsWith("http://") && !subUrl.startsWith("https://")) subUrl = "https://" + subUrl;
+    let url = videoUrl.value.trim();
+    let url2 = videoUrl2.value.trim();
+    let subUrl = subtitleUrl.value.trim();
 
-  // Show/hide source button based on second link
-  if (url2) {
-    sourceGroup.classList.remove("source-hidden");
-  } else {
-    sourceGroup.classList.add("source-hidden");
-  }
+    if (!url) return;
 
-  // Show/hide subtitle button based on subtitle link
-  subtitleBtn.hidden = !subUrl;
+    // Add https:// if missing
+    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+        url = "https://" + url;
+    }
 
-  // Store both video links so we can switch later
-  video.dataset.url1 = url;
-  video.dataset.url2 = url2;
+    if (url2 && !url2.startsWith("http://") && !url2.startsWith("https://")) {
+        url2 = "https://" + url2;
+    }
 
-  // 1. Clean up old subtitle memory to prevent leaks
-  if (subtitleTrack.src && subtitleTrack.src.startsWith('blob:')) {
-    URL.revokeObjectURL(subtitleTrack.src);
-  }
+    if (subUrl && !subUrl.startsWith("http://") && !subUrl.startsWith("https://")) {
+        subUrl = "https://" + subUrl;
+    }
 
-  // 2. Load (or clear) the subtitle track
-  if (subUrl) {
-    const corsProxy = "https://corsproxy.io/?";
-    const proxiedSubUrl = corsProxy + encodeURIComponent(subUrl);
-    
-    // Fetch as text and convert to a local Blob URL to bypass strict track CORS
-    fetch(proxiedSubUrl)
-      .then(response => {
-        if (!response.ok) throw new Error("Proxy failed");
-        return response.text();
-      })
-      .then(vttText => {
-        const blob = new Blob([vttText], { type: 'text/vtt' });
-        subtitleTrack.src = URL.createObjectURL(blob); // Creates a local blob:http://... URL
-        applySubtitleState();
-      })
-      .catch(err => {
-        console.warn("Subtitles failed to load:", err);
-        subtitleTrack.removeAttribute("src");
-        applySubtitleState();
-      });
-  } else {
+    if (url2) {
+        sourceGroup.classList.remove("source-hidden");
+    } else {
+        sourceGroup.classList.add("source-hidden");
+    }
+
+    subtitleBtn.hidden = !subUrl;
+
+    video.dataset.url1 = url;
+    video.dataset.url2 = url2;
+
+    // Start loading video immediately
+    video.src = url;
+    video.load();
+
+    // --- SUBTITLE LOADING THROUGH CLOUDFLARE ---
+
+    const thisSubtitleLoad = ++subtitleLoadId;
+
+    subtitleTrack.track.mode = "disabled";
     subtitleTrack.removeAttribute("src");
+
+    if (subtitleBlobUrl) {
+        URL.revokeObjectURL(subtitleBlobUrl);
+        subtitleBlobUrl = null;
+    }
+
+    subtitlesOn = false;
+    subtitleBtn.classList.add("off");
+    subtitleBtn.hidden = !subUrl;
+    subtitleBtn.disabled = !subUrl;
+
+    if (subUrl) {
+        try {
+
+            const subtitleResponse = await fetch(
+                VTT_PROXY + "/fetch?url=" + encodeURIComponent(subUrl)
+            );
+
+            if (!subtitleResponse.ok) {
+                throw new Error(
+                    "Subtitle request failed: HTTP " +
+                    subtitleResponse.status
+                );
+            }
+
+            // Retrieve original VTT text without modifying it
+            const vttText = await subtitleResponse.text();
+
+            // Ignore outdated requests
+            if (thisSubtitleLoad !== subtitleLoadId) return;
+
+            // Convert to Blob URL for video text track
+            const vttBlob = new Blob([vttText], {
+                type: "text/vtt;charset=utf-8"
+            });
+
+            subtitleBlobUrl = URL.createObjectURL(vttBlob);
+            subtitleTrack.src = subtitleBlobUrl;
+
+            subtitleTrack.track.mode = "disabled";
+
+            subtitleTrack.addEventListener("load", () => {
+                if (thisSubtitleLoad === subtitleLoadId) {
+                    console.log("Subtitles loaded successfully.");
+                }
+            }, { once: true });
+
+        } catch (error) {
+
+            if (thisSubtitleLoad === subtitleLoadId) {
+                subtitleBtn.hidden = true;
+                subtitleBtn.disabled = true;
+
+                console.error("Could not load subtitles:", error);
+            }
+        }
+    }
+
     applySubtitleState();
-  }
 
-  video.src = url;
-  video.load();
+    playPauseBtn.disabled = false;
+    fullscreenBtn.disabled = false;
+    volumeBtn.disabled = false;
+    volumeSlider.disabled = false;
+    sourceBtn.disabled = false;
 
-  // Enable all the controls
-  playPauseBtn.disabled = false;
-  fullscreenBtn.disabled = false;
-  volumeBtn.disabled = false;
-  volumeSlider.disabled = false;
-  sourceBtn.disabled = false;
-  subtitleBtn.disabled = false;
+    currentSource = 1;
+    updateSourceUI();
 
-  // Reset to the first source and refresh the menu
-  currentSource = 1;
-  updateSourceUI();
+    playPauseBtn.textContent = "▷";
 
-  playPauseBtn.textContent = "▷";
-
-  showControls();
+    showControls();
 });
 
 /* ---------- Play / Pause ---------- */
 
 playPauseBtn.addEventListener("click", () => {
-  if (video.paused) {
-    video.play();
-    playPauseBtn.textContent = "I I";
-  } else {
-    video.pause();
-    playPauseBtn.textContent = "▷";
-  }
+    if (video.paused) {
+        video.play();
+        playPauseBtn.textContent = "I I";
+    } else {
+        video.pause();
+        playPauseBtn.textContent = "▷";
+    }
 });
 
 video.addEventListener("ended", () => {
-  playPauseBtn.textContent = "▷";
+    playPauseBtn.textContent = "▷";
 });
 
+/* ---------- Volume ---------- */
+
 function updateVolumeUI() {
-  const percent = video.muted ? 0 : Math.round(video.volume * 100);
-  volumePercent.textContent = percent + "%";
-  volumeSlider.value = percent;
-  volumeBtn.textContent = percent === 0 ? "🔈" : "🔊";
+    const percent = video.muted
+        ? 0
+        : Math.round(video.volume * 100);
+
+    volumePercent.textContent = percent + "%";
+    volumeSlider.value = percent;
+    volumeBtn.textContent = percent === 0 ? "🔈" : "🔊";
 }
 
 volumeSlider.addEventListener("input", () => {
-  video.volume = volumeSlider.value / 100;
-  video.muted = Number(volumeSlider.value) === 0;
+    video.volume = volumeSlider.value / 100;
+    video.muted = Number(volumeSlider.value) === 0;
 });
 
 volumeBtn.addEventListener("click", () => {
-  video.muted = !video.muted; // click = mute/unmute toggle
+    video.muted = !video.muted;
 });
 
 video.addEventListener("volumechange", updateVolumeUI);
-updateVolumeUI(); // set initial icon + percentage
-
+updateVolumeUI();
 
 /* ---------- Fullscreen ---------- */
 
 fullscreenBtn.addEventListener("click", () => {
-  if (!document.fullscreenElement) {
-    playerWrapper.requestFullscreen().catch((err) => {
-      console.warn("Fullscreen failed:", err.message);
-    });
-  } else {
-    document.exitFullscreen();
-  }
+    if (!document.fullscreenElement) {
+        playerWrapper.requestFullscreen().catch(err => {
+            console.warn("Fullscreen failed:", err.message);
+        });
+    } else {
+        document.exitFullscreen();
+    }
 });
 
 document.addEventListener("fullscreenchange", () => {
-  fullscreenBtn.textContent = document.fullscreenElement
-    ? "⛶"
-    : "⛶";
+    fullscreenBtn.textContent = "⛶";
 });
 
 /* ---------- Timeline + Time display ---------- */
@@ -212,170 +264,204 @@ document.addEventListener("fullscreenchange", () => {
 let isDragging = false;
 
 function formatTime(seconds) {
-  if (!Number.isFinite(seconds)) seconds = 0;
-  seconds = Math.max(0, Math.floor(seconds));
+    if (!Number.isFinite(seconds)) seconds = 0;
 
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
+    seconds = Math.max(0, Math.floor(seconds));
 
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  }
-  return `${m}:${String(s).padStart(2, "0")}`;
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+
+    if (h > 0) {
+        return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    return `${m}:${String(s).padStart(2, "0")}`;
 }
 
 function updateTimeline() {
-  const duration = video.duration || 0;
-  const percent = duration ? (video.currentTime / duration) * 100 : 0;
+    const duration = video.duration || 0;
+    const percent = duration
+        ? (video.currentTime / duration) * 100
+        : 0;
 
-  timelineProgress.style.width = percent + "%";
-  timelineHandle.style.left = percent + "%";
-  timeDisplay.textContent = `${formatTime(video.currentTime)} / ${formatTime(duration)}`;
+    timelineProgress.style.width = percent + "%";
+    timelineHandle.style.left = percent + "%";
+
+    timeDisplay.textContent =
+        `${formatTime(video.currentTime)} / ${formatTime(duration)}`;
 }
 
 video.addEventListener("timeupdate", updateTimeline);
 video.addEventListener("loadedmetadata", updateTimeline);
 
 function seekToClientX(clientX) {
-  const rect = timeline.getBoundingClientRect();
-  if (rect.width === 0 || !video.duration) return;
-  const x = Math.min(Math.max(clientX - rect.left, 0), rect.width);
-  video.currentTime = (x / rect.width) * video.duration;
-  updateTimeline();
+    const rect = timeline.getBoundingClientRect();
+
+    if (rect.width === 0 || !video.duration) return;
+
+    const x = Math.min(
+        Math.max(clientX - rect.left, 0),
+        rect.width
+    );
+
+    video.currentTime = (x / rect.width) * video.duration;
+
+    updateTimeline();
 }
 
-timeline.addEventListener("pointerdown", (e) => {
-  if (!video.src) return;
-  isDragging = true;
-  timeline.setPointerCapture(e.pointerId);
-  seekToClientX(e.clientX);
+timeline.addEventListener("pointerdown", e => {
+    if (!video.src) return;
+
+    isDragging = true;
+    timeline.setPointerCapture(e.pointerId);
+
+    seekToClientX(e.clientX);
 });
 
-timeline.addEventListener("pointermove", (e) => {
-  if (isDragging) seekToClientX(e.clientX);
+timeline.addEventListener("pointermove", e => {
+    if (isDragging) seekToClientX(e.clientX);
 });
 
-["pointerup", "pointercancel"].forEach((evt) =>
-  timeline.addEventListener(evt, () => (isDragging = false))
+["pointerup", "pointercancel"].forEach(evt =>
+    timeline.addEventListener(evt, () => {
+        isDragging = false;
+    })
 );
 
-timeline.addEventListener(
-  "wheel",
-  (e) => {
+timeline.addEventListener("wheel", e => {
     if (!video.duration) return;
+
     e.preventDefault();
+
     const step = (e.deltaY || e.deltaX) > 0 ? 5 : -5;
+
     video.currentTime = Math.min(
-      Math.max(video.currentTime + step, 0),
-      video.duration
+        Math.max(video.currentTime + step, 0),
+        video.duration
     );
-  },
-  { passive: false }
-);
+}, { passive: false });
 
 /* ---------- Source Switching ---------- */
 
 function updateSourceUI() {
-  sourceOptions.forEach(opt => {
-    const srcNum = Number(opt.dataset.source);
-    if (srcNum === currentSource) {
-      opt.classList.add("active");
-    } else {
-      opt.classList.remove("active");
-    }
-    // Disable option 2 if no URL was provided for it
-    if (srcNum === 2 && !video.dataset.url2) {
-      opt.disabled = true;
-      opt.style.opacity = "0.5";
-      opt.style.cursor = "not-allowed";
-    } else {
-      opt.disabled = false;
-      opt.style.opacity = "1";
-      opt.style.cursor = "pointer";
-    }
-  });
+    sourceOptions.forEach(opt => {
+        const srcNum = Number(opt.dataset.source);
+
+        if (srcNum === currentSource) {
+            opt.classList.add("active");
+        } else {
+            opt.classList.remove("active");
+        }
+
+        if (srcNum === 2 && !video.dataset.url2) {
+            opt.disabled = true;
+            opt.style.opacity = "0.5";
+            opt.style.cursor = "not-allowed";
+        } else {
+            opt.disabled = false;
+            opt.style.opacity = "1";
+            opt.style.cursor = "pointer";
+        }
+    });
 }
 
 sourceOptions.forEach(opt => {
-  opt.addEventListener("click", () => {
-    if (opt.disabled) return;
-    const srcNum = Number(opt.dataset.source);
-    if (srcNum === currentSource) return; // Already on this source
+    opt.addEventListener("click", () => {
 
-    const newUrl = srcNum === 1 ? video.dataset.url1 : video.dataset.url2;
-    
-    // Remember state so we can resume seamlessly
-    const wasPlaying = !video.paused;
-    const currentTime = video.currentTime;
-    
-    video.src = newUrl;
-    video.load();
-    
-    // Resume at the exact same time once the new video loads
-    video.addEventListener("loadedmetadata", function resumeTime() {
-      video.currentTime = currentTime;
-      if (wasPlaying) video.play();
-      video.removeEventListener("loadedmetadata", resumeTime);
-    }, { once: true });
+        if (opt.disabled) return;
 
-    currentSource = srcNum;
-    updateSourceUI();
-  });
+        const srcNum = Number(opt.dataset.source);
+
+        if (srcNum === currentSource) return;
+
+        const newUrl = srcNum === 1
+            ? video.dataset.url1
+            : video.dataset.url2;
+
+        const wasPlaying = !video.paused;
+        const currentTime = video.currentTime;
+
+        video.src = newUrl;
+        video.load();
+
+        video.addEventListener("loadedmetadata", function resumeTime() {
+            video.currentTime = currentTime;
+
+            if (wasPlaying) video.play();
+
+            video.removeEventListener("loadedmetadata", resumeTime);
+        }, { once: true });
+
+        currentSource = srcNum;
+        updateSourceUI();
+    });
 });
 
 /* ---------- Subtitles ---------- */
 
 function applySubtitleState() {
-  const hasSubs = subtitleTrack.hasAttribute("src");
-  subtitleTrack.track.mode = subtitlesOn && hasSubs ? "showing" : "hidden";
-  subtitleBtn.classList.toggle("off", !subtitlesOn);
+    const hasSubs = subtitleTrack.hasAttribute("src");
+
+    subtitleTrack.track.mode =
+        subtitlesOn && hasSubs ? "showing" : "disabled";
+
+    subtitleBtn.classList.toggle("off", !subtitlesOn);
 }
 
 subtitleBtn.addEventListener("click", () => {
-  subtitlesOn = !subtitlesOn;
-  applySubtitleState();
+    subtitlesOn = !subtitlesOn;
+    applySubtitleState();
 });
 
 subtitleTrack.addEventListener("error", () => {
-  console.warn("Subtitles failed to load — the .vtt server may be blocking CORS.");
+    console.warn("The browser could not read the VTT subtitle track.");
 });
 
 /* ---------- Embedding / Auto-load logic ---------- */
+
 window.addEventListener("DOMContentLoaded", () => {
-  // Read the URL parameters
-  const params = new URLSearchParams(window.location.search);
-  const paramV = params.get("v");
-  
-  // If a video link was passed in the URL...
-  if (paramV) {
-    // 1. Hide the inputs and title
-    document.body.classList.add("embedded");
-    
-    // 2. Fill the input boxes behind the scenes
-    videoUrl.value = paramV;
-    if (params.get("v2")) videoUrl2.value = params.get("v2");
-    if (params.get("sub")) subtitleUrl.value = params.get("sub");
-    
-    // 3. Trigger the exact same loading logic you already built!
-    loadBtn.click();
-    
-    // 4. BONUS: Auto-play if requested (e.g., ?v=link.mp4&autoplay=true)
-    if (params.get("autoplay") === "true") {
-      video.muted = true; // Browsers require video to be muted to auto-play
-      video.play().catch(() => {});
+
+    const params = new URLSearchParams(window.location.search);
+    const paramV = params.get("v");
+
+    if (paramV) {
+
+        document.body.classList.add("embedded");
+
+        videoUrl.value = paramV;
+
+        if (params.get("v2")) {
+            videoUrl2.value = params.get("v2");
+        }
+
+        if (params.get("sub")) {
+            subtitleUrl.value = params.get("sub");
+        }
+
+        loadBtn.click();
+
+        if (params.get("autoplay") === "true") {
+            video.muted = true;
+            video.play().catch(() => {});
+        }
     }
-  }
 });
 
 /* ---------- Loading spinner ---------- */
+
 const spinner = document.getElementById("spinner");
 
-// Show when a new video starts loading, or playback stalls to buffer
-video.addEventListener("loadstart", () => spinner.classList.add("visible"));
-video.addEventListener("waiting", () => spinner.classList.add("visible"));
+video.addEventListener("loadstart", () => {
+    spinner.classList.add("visible");
+});
 
-// Hide once enough data is ready, playback resumes, or something fails
-["canplay", "playing", "error", "abort"].forEach((evt) =>
-  video.addEventListener(evt, () => spinner.classList.remove("visible"))
+video.addEventListener("waiting", () => {
+    spinner.classList.add("visible");
+});
+
+["canplay", "playing", "error", "abort"].forEach(evt =>
+    video.addEventListener(evt, () => {
+        spinner.classList.remove("visible");
+    })
 );
